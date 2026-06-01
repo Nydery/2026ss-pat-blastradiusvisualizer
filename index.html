@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Maven Blast Radius Visualizer (Print Mode)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <div class="logo">⬡ BLAST RADIUS</div>
+  <div class="sub">Maven dependency impact analysis</div>
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-val" id="stat-total">—</div>
+      <div class="stat-label">Total pkgs</div>
+    </div>
+    <div class="stat">
+      <div class="stat-val danger" id="stat-affected">—</div>
+      <div class="stat-label">Affected</div>
+    </div>
+    <div class="stat">
+      <div class="stat-val warn" id="stat-pct">—</div>
+      <div class="stat-label">Blast %</div>
+    </div>
+  </div>
+</header>
+
+<aside>
+  <div class="sidebar-section">
+    <h3>mvn dependency:tree output</h3>
+    <textarea id="maven-input" placeholder='Paste output of "mvn dependency:tree" here...' wrap="off"></textarea>
+    <div class="btn-row">
+      <button class="btn-primary" onclick="handleAnalyzeClick()">Analyze</button>
+      <button class="btn-secondary" onclick="loadExampleData()">Example</button>
+    </div>
+  </div>
+
+  <div class="sidebar-section">
+    <h3>Breaking change target</h3>
+    <select class="target-select" id="target-select" onchange="handleTargetSelection()">
+      <option value="">— select an artifact —</option>
+    </select>
+  </div>
+
+  <div class="sidebar-section">
+    <h3>Legend</h3>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#ef4444;"></div>Breaking change target</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f59e0b;"></div>Directly affected (depth 1)</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f97316;"></div>Transitively affected (depth 2+)</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#22c55e;"></div>Unaffected artifacts</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#ffffff; border:2px solid #64748b;"></div>Root project</div>
+    </div>
+  </div>
+
+  <div class="sidebar-section" style="flex-shrink:0">
+    <h3>Affected artifacts</h3>
+  </div>
+  <div class="affected-list" id="affected-list"></div>
+</aside>
+
+<main id="main">
+  <canvas id="canvas"></canvas>
+  <div class="tooltip" id="tooltip">
+    <div class="tooltip-name" id="tt-name"></div>
+    <div class="tooltip-detail" id="tt-detail"></div>
+    <div class="tooltip-status" id="tt-status"></div>
+  </div>
+  <div class="empty-state" id="empty-state">
+    <div class="empty-icon">⬡</div>
+    <div>Paste mvn dependency:tree output and click Analyze<br>then select an artifact to simulate a breaking change</div>
+  </div>
+</main>
+
+<script src="script.js"></script>
+</body>
+</html>
