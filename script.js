@@ -1,10 +1,16 @@
-// Application State
+/**
+ * Blast Radius Visualizer
+ * Analyzes and visualizes Maven dependency trees to determine the impact 
+ * of breaking changes across a project ecosystem.
+ */
+
+// --- Application State ---
 let nodes = [];
 let edges = [];
 let activeTarget = null;
 let affectedNodes = new Set();
 
-// Fallback dataset for demonstration
+// --- Configuration & Fallback Data ---
 const DEMO_DATA = `com.example:my-app:jar:1.0.0
 +- org.springframework:spring-web:jar:6.0.0
 |  +- org.springframework:spring-beans:jar:6.0.0
@@ -21,7 +27,27 @@ const DEMO_DATA = `com.example:my-app:jar:1.0.0
 \\- com.zaxxer:HikariCP:jar:5.0.1
    \\- org.slf4j:slf4j-api:jar:2.0.7`;
 
-// Viewport & Interaction
+// FIXED: Depth 3 and 4+ now use distinct warm colors instead of gray/slate
+const UI_COLORS = {
+  defaultNodeFill: '#f8fafc',
+  defaultNodeStroke: '#94a3b8',
+  targetFill: '#fef2f2',
+  targetStroke: '#ef4444',     // Target: Bright Red
+  unaffectedFill: '#f0fdf4',
+  unaffectedStroke: '#22c55e', // Safe: Green
+  depth1Fill: '#fffbeb',
+  depth1Stroke: '#f59e0b',     // Depth 1: Amber
+  depth2Fill: '#fff7ed',
+  depth2Stroke: '#f97316',     // Depth 2: Orange
+  depth3Fill: '#ffedd5',
+  depth3Stroke: '#ea580c',     // Depth 3: Darker Orange
+  depth4PlusFill: '#fed7aa',
+  depth4PlusStroke: '#c2410c', // Depth 4+: Rust / Deepest Orange
+  edgeDefault: '#cbd5e1',
+  edgeAffected: '#f97316'
+};
+
+// --- Viewport & Interaction Context ---
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 let panOffset = { x: 0, y: 0 };
@@ -31,7 +57,12 @@ let panStart = {};
 let draggedNode = null;
 let dragOffset = { x: 0, y: 0 };
 
-// Maven Tree Parser
+/**
+ * Parses raw Maven dependency:tree output into a distinct node/edge graph.
+ * Deduplicates artifacts based on their fully qualified coordinates.
+ * @param {string} rawInput 
+ * @returns {Object} { nodes, edges }
+ */
 function parseDependencyTree(rawInput) {
   const lines = rawInput.split(/\r?\n/);
   
@@ -57,7 +88,6 @@ function parseDependencyTree(rawInput) {
     if (artifactStr.indexOf(':') === -1) continue;
 
     const depth = Math.floor(prefix.length / 3);
-
     const parts = artifactStr.split(':');
     const name = parts.length > 1 ? parts[1] : artifactStr;
 
@@ -85,7 +115,12 @@ function parseDependencyTree(rawInput) {
   return { nodes: parsedNodes, edges: parsedEdges };
 }
 
-// Impact Analysis (Reverse Breadth-First Search)
+/**
+ * Analyzes the blast radius of a breaking change in the specified target artifact
+ * using a reverse Breadth-First Search (BFS) to find upstream dependents.
+ * @param {string} targetName 
+ * @returns {Object} Analysis payload containing affected node set and depth mappings
+ */
 function calculateBlastRadius(targetName) {
   const dependencyGraph = new Map(nodes.map(node => [node.id, []]));
   for (const edge of edges) {
@@ -117,7 +152,12 @@ function calculateBlastRadius(targetName) {
   return { affected: visitedNodes, depthMap, targetIds: new Set(targetIds) };
 }
 
-// Hierarchical Tree Layout Algorithm (Left-to-Right)
+/**
+ * Assigns X and Y coordinates to nodes based on a strict left-to-right 
+ * hierarchical tree grid to prevent edge crossings and label overlap.
+ * @param {Array} graphNodes 
+ * @param {Array} graphEdges 
+ */
 function applyHierarchicalLayout(graphNodes, graphEdges) {
   if (!graphNodes.length) return;
 
@@ -163,7 +203,8 @@ function applyHierarchicalLayout(graphNodes, graphEdges) {
   });
 }
 
-// Main Controllers
+// --- Interaction Handlers ---
+
 function handleAnalyzeClick() {
   const rawInput = document.getElementById('maven-input').value.trim();
   if (!rawInput) { 
@@ -228,7 +269,8 @@ function handleTargetSelection() {
   renderCanvas(targetIds, depthMap);
 }
 
-// UI Updaters
+// --- DOM Updaters ---
+
 function refreshDashboardStats(target, affectedSet, targetIds = new Set()) {
   const totalPackages = nodes.length;
   const affectedCount = target ? (affectedSet.size - targetIds.size) : 0;
@@ -272,19 +314,19 @@ function focusNode(nodeId) {
   renderCanvas(null, null);
 }
 
-// Rendering Logic
+// --- Canvas Rendering Context ---
+
 function resolveNodeTheme(node, targetIds, depthMap) {
-  if (!activeTarget) return { fill: '#f8fafc', stroke: '#94a3b8' };
-  if (targetIds && targetIds.has(node.id)) return { fill: '#fef2f2', stroke: '#ef4444' }; // Breaking Target
-  if (!depthMap || !depthMap.has(node.id)) return { fill: '#f0fdf4', stroke: '#22c55e' }; // Unaffected
+  if (!activeTarget) return { fill: UI_COLORS.defaultNodeFill, stroke: UI_COLORS.defaultNodeStroke };
+  if (targetIds && targetIds.has(node.id)) return { fill: UI_COLORS.targetFill, stroke: UI_COLORS.targetStroke };
+  if (!depthMap || !depthMap.has(node.id)) return { fill: UI_COLORS.unaffectedFill, stroke: UI_COLORS.unaffectedStroke };
   
   const depth = depthMap.get(node.id);
   
-  // FIXED COLORING: Properly map depths 1, 2, 3, and 4+
-  if (depth === 1) return { fill: '#fffbeb', stroke: '#f59e0b' }; 
-  if (depth === 2) return { fill: '#fff7ed', stroke: '#f97316' };
-  if (depth === 3) return { fill: '#f1f5f9', stroke: '#64748b' };
-  return { fill: '#e2e8f0', stroke: '#475569' }; // Fallback for 4+
+  if (depth === 1) return { fill: UI_COLORS.depth1Fill, stroke: UI_COLORS.depth1Stroke }; 
+  if (depth === 2) return { fill: UI_COLORS.depth2Fill, stroke: UI_COLORS.depth2Stroke };
+  if (depth === 3) return { fill: UI_COLORS.depth3Fill, stroke: UI_COLORS.depth3Stroke };
+  return { fill: UI_COLORS.depth4PlusFill, stroke: UI_COLORS.depth4PlusStroke };
 }
 
 function renderCanvas(targetIds, depthMap) {
@@ -297,13 +339,14 @@ function renderCanvas(targetIds, depthMap) {
   ctx.translate(panOffset.x, panOffset.y);
   ctx.scale(currentZoom, currentZoom);
 
+  // Draw Edges
   for (const edge of edges) {
     const source = nodes[edge.from];
     const target = nodes[edge.to];
     if (!source || !target) continue;
     
     const isAffected = activeTarget && depthMap && (depthMap.has(target.id) || (targetIds && targetIds.has(target.id)));
-    const edgeColor = isAffected ? '#f97316' : '#cbd5e1'; 
+    const edgeColor = isAffected ? UI_COLORS.edgeAffected : UI_COLORS.edgeDefault; 
     
     const dx = target.x - source.x;
     const dy = target.y - source.y;
@@ -338,6 +381,7 @@ function renderCanvas(targetIds, depthMap) {
     ctx.fill();
   }
 
+  // Draw Nodes
   for (const node of nodes) {
     const theme = resolveNodeTheme(node, targetIds, depthMap);
     const radius = node.id === 0 ? 22 : 16;
@@ -351,21 +395,18 @@ function renderCanvas(targetIds, depthMap) {
     ctx.stroke();
 
     ctx.fillStyle = '#0f172a';
-    
-    // INCREASED FONT SIZE: Nudged up the base size from 12 to 14, and min from 9 to 11
     ctx.font = `${node.id === 0 ? 700 : 500} ${Math.max(11, 14 / Math.max(currentZoom, 0.5))}px JetBrains Mono`;
     ctx.textAlign = 'center';
     
     const displayLabel = node.name.length > 14 ? node.name.slice(0, 13) + '…' : node.name;
-    
-    // INCREASED VERTICAL SPACING: Moved text down slightly so it clears the node
     ctx.fillText(displayLabel, node.x, node.y + radius + 16);
   }
 
   ctx.restore();
 }
 
-// Interaction & Event Listeners
+// --- Window & Mouse Event Listeners ---
+
 function resizeCanvasArea() {
   const container = document.getElementById('main');
   canvas.width = container.clientWidth;
@@ -486,5 +527,5 @@ function loadExampleData() {
   handleAnalyzeClick();
 }
 
-// Bootstrap Initialization
+// --- Initialization ---
 resizeCanvasArea();
