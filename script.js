@@ -4,6 +4,23 @@ let edges = [];
 let activeTarget = null;
 let affectedNodes = new Set();
 
+// Fallback dataset for demonstration
+const DEMO_DATA = `com.example:my-app:jar:1.0.0
++- org.springframework:spring-web:jar:6.0.0
+|  +- org.springframework:spring-beans:jar:6.0.0
+|  |  \\- org.springframework:spring-core:jar:6.0.0
+|  \\- org.apache.tomcat:tomcat-core:jar:10.1.0
+|     \\- org.apache.tomcat:tomcat-juli:jar:10.1.0
++- org.hibernate:hibernate-core:jar:6.2.0
+|  +- jakarta.persistence:jakarta.api:jar:3.1.0
+|  \\- org.springframework:spring-context:jar:6.0.0
+|     +- org.springframework:spring-aop:jar:6.0.0
+|     |  \\- org.springframework:spring-core:jar:6.0.0
+|     \\- org.springframework:spring-expression:jar:6.0.0
+|        \\- org.springframework:spring-core:jar:6.0.0
+\\- com.zaxxer:HikariCP:jar:5.0.1
+   \\- org.slf4j:slf4j-api:jar:2.0.7`;
+
 // Viewport & Interaction
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
@@ -13,26 +30,6 @@ let isPanning = false;
 let panStart = {};
 let draggedNode = null;
 let dragOffset = { x: 0, y: 0 };
-
-// Fallback dataset for demonstration
-const DEMO_DATA = `com.example:demo-app:jar:1.0.0
-+- org.springframework.boot:spring-boot-starter-web:jar:3.1.2:compile
-|  +- org.springframework.boot:spring-boot-starter-json:jar:3.1.2:compile
-|  |  +- com.fasterxml.jackson.core:jackson-databind:jar:2.15.2:compile
-|  |  |  +- com.fasterxml.jackson.core:jackson-annotations:jar:2.15.2:compile
-|  |  |  \\- com.fasterxml.jackson.core:jackson-core:jar:2.15.2:compile
-|  |  \\- com.fasterxml.jackson.datatype:jackson-datatype-jdk8:jar:2.15.2:compile
-|  +- org.springframework.boot:spring-boot-starter-tomcat:jar:3.1.2:compile
-|  |  +- org.apache.tomcat.embed:tomcat-embed-core:jar:10.1.11:compile
-|  |  \\- org.apache.tomcat.embed:tomcat-embed-websocket:jar:10.1.11:compile
-|  +- org.springframework:spring-web:jar:6.0.11:compile
-|  |  \\- io.micrometer:micrometer-observation:jar:1.11.2:compile
-|  |     \\- io.micrometer:micrometer-commons:jar:1.11.2:compile
-|  \\- org.springframework:spring-webmvc:jar:6.0.11:compile
-|     +- org.springframework:spring-aop:jar:6.0.11:compile
-|     +- org.springframework:spring-context:jar:6.0.11:compile
-|     \\- org.springframework:spring-expression:jar:6.0.11:compile
-\\- org.slf4j:slf4j-api:jar:2.0.7:compile`;
 
 // Maven Tree Parser
 function parseDependencyTree(rawInput) {
@@ -120,68 +117,50 @@ function calculateBlastRadius(targetName) {
   return { affected: visitedNodes, depthMap, targetIds: new Set(targetIds) };
 }
 
-// Force-Directed Layout Algorithm
-function applyForceLayout(graphNodes, graphEdges, width, height) {
-  graphNodes.forEach((node, index) => {
-    const angle = (index / graphNodes.length) * 2 * Math.PI;
-    const radius = Math.min(width, height) * 0.35;
-    node.x = width / 2 + radius * Math.cos(angle);
-    node.y = height / 2 + radius * Math.sin(angle);
-    node.vx = 0; node.vy = 0;
+// Hierarchical Tree Layout Algorithm (Left-to-Right)
+function applyHierarchicalLayout(graphNodes, graphEdges) {
+  if (!graphNodes.length) return;
+
+  const childrenMap = new Map();
+  graphNodes.forEach(n => childrenMap.set(n.id, []));
+  graphEdges.forEach(e => childrenMap.get(e.from).push(e.to));
+
+  const nodeDepths = new Map(graphNodes.map(n => [n.id, 0]));
+  const queue = [{ id: graphNodes[0].id, depth: 0 }]; 
+  let maxDepth = 0;
+
+  while (queue.length > 0) {
+    const { id, depth } = queue.shift();
+    
+    if (depth >= nodeDepths.get(id)) {
+      nodeDepths.set(id, depth);
+      maxDepth = Math.max(maxDepth, depth);
+      
+      const children = childrenMap.get(id) || [];
+      children.forEach(childId => {
+        queue.push({ id: childId, depth: depth + 1 });
+      });
+    }
+  }
+
+  const layers = Array.from({ length: maxDepth + 1 }, () => []);
+  graphNodes.forEach(n => {
+    const d = nodeDepths.get(n.id);
+    layers[d].push(n);
   });
-  
-  if (graphNodes.length) { 
-    graphNodes[0].x = width / 2; 
-    graphNodes[0].y = height / 2; 
-  }
 
-  const optimalDistance = Math.sqrt((width * height) / graphNodes.length);
-  const iterations = 300;
+  const columnWidth = 220; 
+  const rowHeight = 80;   
 
-  for (let iter = 0; iter < iterations; iter++) {
-    const coolingFactor = 1 - iter / iterations;
-    
-    for (let i = 0; i < graphNodes.length; i++) {
-      graphNodes[i].fx = 0; graphNodes[i].fy = 0;
-      for (let j = 0; j < graphNodes.length; j++) {
-        if (i === j) continue;
-        const dx = graphNodes[i].x - graphNodes[j].x;
-        const dy = graphNodes[i].y - graphNodes[j].y;
-        const distance = Math.max(Math.sqrt(dx*dx + dy*dy), 1);
-        const force = (optimalDistance * optimalDistance) / distance;
-        graphNodes[i].fx += (dx / distance) * force;
-        graphNodes[i].fy += (dy / distance) * force;
-      }
-    }
-    
-    for (const edge of graphEdges) {
-      const source = graphNodes[edge.from];
-      const target = graphNodes[edge.to];
-      if (!source || !target) continue;
-      
-      const dx = target.x - source.x;
-      const dy = target.y - source.y;
-      const distance = Math.max(Math.sqrt(dx*dx + dy*dy), 1);
-      const force = (distance * distance) / optimalDistance;
-      const forceX = (dx / distance) * force;
-      const forceY = (dy / distance) * force;
-      
-      source.fx += forceX; source.fy += forceY;
-      target.fx -= forceX; target.fy -= forceY;
-    }
-    
-    for (const node of graphNodes) {
-      const magnitude = Math.sqrt(node.fx*node.fx + node.fy*node.fy);
-      const maxDisplacement = 40 * coolingFactor + 2;
-      
-      if (magnitude > 0) {
-        node.x += (node.fx / magnitude) * Math.min(magnitude, maxDisplacement);
-        node.y += (node.fy / magnitude) * Math.min(magnitude, maxDisplacement);
-      }
-      node.x = Math.max(40, Math.min(width - 40, node.x));
-      node.y = Math.max(40, Math.min(height - 40, node.y));
-    }
-  }
+  layers.forEach((layerNodes, depthIndex) => {
+    const totalColumnHeight = (layerNodes.length - 1) * rowHeight;
+    const startY = -(totalColumnHeight / 2);
+
+    layerNodes.forEach((node, nodeIndex) => {
+      node.x = depthIndex * columnWidth; 
+      node.y = startY + (nodeIndex * rowHeight); 
+    });
+  });
 }
 
 // Main Controllers
@@ -218,7 +197,15 @@ function handleAnalyzeClick() {
 function applyLayoutAndRender() {
   const width = canvas.width;
   const height = canvas.height;
-  applyForceLayout(nodes, edges, width, height);
+  
+  applyHierarchicalLayout(nodes, edges);
+  
+  if (nodes.length > 0) {
+    panOffset.x = (width / 2) - nodes[0].x - 150; 
+    panOffset.y = (height / 2) - nodes[0].y;
+  }
+  
+  currentZoom = 1; 
   renderCanvas();
 }
 
@@ -288,14 +275,16 @@ function focusNode(nodeId) {
 // Rendering Logic
 function resolveNodeTheme(node, targetIds, depthMap) {
   if (!activeTarget) return { fill: '#f8fafc', stroke: '#94a3b8' };
-  if (targetIds && targetIds.has(node.id)) return { fill: '#fef2f2', stroke: '#ef4444' };
-  if (!depthMap || !depthMap.has(node.id)) return { fill: '#f0fdf4', stroke: '#22c55e' };
+  if (targetIds && targetIds.has(node.id)) return { fill: '#fef2f2', stroke: '#ef4444' }; // Breaking Target
+  if (!depthMap || !depthMap.has(node.id)) return { fill: '#f0fdf4', stroke: '#22c55e' }; // Unaffected
   
   const depth = depthMap.get(node.id);
-  if (depth === 1) return { fill: '#fffbeb', stroke: '#f59e0b' };
-  if (depth === 2) return { fill: '#fff7ed', stroke: '#f97316' };
   
-  return { fill: '#f8fafc', stroke: '#94a3b8' };
+  // FIXED COLORING: Properly map depths 1, 2, 3, and 4+
+  if (depth === 1) return { fill: '#fffbeb', stroke: '#f59e0b' }; 
+  if (depth === 2) return { fill: '#fff7ed', stroke: '#f97316' };
+  if (depth === 3) return { fill: '#f1f5f9', stroke: '#64748b' };
+  return { fill: '#e2e8f0', stroke: '#475569' }; // Fallback for 4+
 }
 
 function renderCanvas(targetIds, depthMap) {
@@ -362,11 +351,15 @@ function renderCanvas(targetIds, depthMap) {
     ctx.stroke();
 
     ctx.fillStyle = '#0f172a';
-    ctx.font = `${node.id === 0 ? 700 : 500} ${Math.max(9, 12 / Math.max(currentZoom, 0.5))}px JetBrains Mono`;
+    
+    // INCREASED FONT SIZE: Nudged up the base size from 12 to 14, and min from 9 to 11
+    ctx.font = `${node.id === 0 ? 700 : 500} ${Math.max(11, 14 / Math.max(currentZoom, 0.5))}px JetBrains Mono`;
     ctx.textAlign = 'center';
     
-    const displayLabel = node.name.length > 12 ? node.name.slice(0, 11) + '…' : node.name;
-    ctx.fillText(displayLabel, node.x, node.y + radius + 14);
+    const displayLabel = node.name.length > 14 ? node.name.slice(0, 13) + '…' : node.name;
+    
+    // INCREASED VERTICAL SPACING: Moved text down slightly so it clears the node
+    ctx.fillText(displayLabel, node.x, node.y + radius + 16);
   }
 
   ctx.restore();
